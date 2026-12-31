@@ -327,7 +327,7 @@ impl Ppu {
             self.buffer[(self.ly as usize * LCD_WIDTH) + i] = if self.is_cgb {
                 Self::get_cgb_color(&self.bgpd, attr & 0b111, pixel)
             } else {
-                Self::get_dmg_color(self.bgp, pixel)
+                Self::get_dmg_color(&self.bgpd, 0, self.bgp, pixel)
             };
             bg_prio[i] = pixel != 0;
             bg_attr_prio[i] = (attr & 0x80) != 0;
@@ -364,7 +364,7 @@ impl Ppu {
             self.buffer[(self.ly as usize * LCD_WIDTH) + i] = if self.is_cgb {
                 Self::get_cgb_color(&self.bgpd, attr & 0b111, pixel)
             } else {
-                Self::get_dmg_color(self.bgp, pixel)
+                Self::get_dmg_color(&self.bgpd, 0, self.bgp, pixel)
             };
             bg_prio[i] = pixel != 0;
             bg_attr_prio[i] = (attr & 0x80) != 0;
@@ -426,7 +426,7 @@ impl Ppu {
                         self.buffer[(self.ly as usize * LCD_WIDTH) + i] = if self.is_cgb {
                             Self::get_cgb_color(&self.obpd, sprite.flags & 0b111, pixel)
                         } else {
-                            Self::get_dmg_color(palette, pixel)
+                            Self::get_dmg_color(&self.obpd, (sprite.flags >> 4) & 1, palette, pixel)
                         }
                     }
                 }
@@ -523,14 +523,9 @@ impl Ppu {
         ret
     }
 
-    fn get_dmg_color(palette: u8, pixel: u8) -> [u8; 3] {
-        let val = match (palette >> (pixel << 1)) & 0b11 {
-            0b00 => 0xFF,
-            0b01 => 0xAA,
-            0b10 => 0x55,
-            _    => 0x00,
-        };
-        [val; 3]
+    fn get_dmg_color(palette_data: &[u8; 0x40], palette: u8, dmg_palette: u8, pixel: u8) -> [u8; 3] {
+        let color_idx = (dmg_palette >> (pixel << 1)) & 0b11;
+        Self::get_cgb_color(palette_data, palette, color_idx)
     }
 
     fn get_cgb_color(palette_data : &[u8; 0x40], palette: u8, pixel: u8) -> [u8; 3] {
