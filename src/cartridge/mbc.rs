@@ -22,6 +22,13 @@ pub enum Mbc {
         // for rtc
         rtc_mode: bool,
     },
+    Mbc5 {
+        sram_enable: bool,
+        rom_bank: usize,
+        ram_bank: usize,
+        rom_banks: usize,
+        rumble: bool,       // 振動機能つきか
+    },
 }
 impl Mbc {
     pub fn new(cartridge_type: u8, rom_banks: usize) -> Self {
@@ -47,6 +54,13 @@ impl Mbc {
                 ram_bank: 0b00,
                 rom_banks,
                 rtc_mode: false,
+            },
+            0x19..=0x1E => Self::Mbc5 {
+                sram_enable: false,
+                rom_bank: 1,        // 起動直後は1
+                ram_bank: 0,
+                rom_banks,
+                rumble: cartridge_type >= 0x1C,
             },
             _                   => panic!("Not Supported: {:02x}", cartridge_type),
         }
@@ -116,6 +130,20 @@ impl Mbc {
                 },
                 0x6000..=0x7FFF => {},
                 _ => unreachable!()
+            },
+            Self::Mbc5 {
+                ref mut sram_enable,
+                ref mut rom_bank,
+                ref mut ram_bank,
+                rumble,
+                ..
+            } => match addr {
+                0x0000..=0x1FFF => *sram_enable = val == 0x0A,
+                0x2000..=0x2FFF => *rom_bank = ( *rom_bank & 0x100) | val as usize,
+                0x3000..=0x3FFF => *rom_bank = ( *rom_bank & 0xFF ) | ((val as usize & 1) << 8) as usize,
+                0x4000..=0x5FFF => *ram_bank = (val & if rumble {0x07} else {0x0F}) as usize,
+                0x6000..=0x7FFF => {},
+                _ => unreachable!(),
             },
         }
     }
@@ -192,7 +220,26 @@ impl Mbc {
                     },
                     _ => unreachable!(),
                 }
-            }
+            },
+            Self::Mbc5 {
+                rom_bank,
+                rom_banks,
+                ram_bank,
+                ..
+            } => {
+                match addr {
+                    0x0000..=0x3FFF => {
+                        (addr & 0x3FFF) as usize
+                    },
+                    0x4000..=0x7FFF => {
+                        ((*rom_bank & (*rom_banks - 1 )) << 14) | (addr & 0x3FFF) as usize
+                    },
+                    0xA000..=0xBFFF => {
+                        (*ram_bank << 13) | (addr & 0x1FFF) as usize
+                    },
+                    _ => unreachable!(),
+                }
+            },
         }
     }
 }
