@@ -25,13 +25,15 @@ pub struct Bus {
 }
 impl Bus {
     pub fn new(bootrom: Bootrom, cartridge: Cartridge, audio: Audio) -> Self {
-        let is_cgb = cartridge.is_cgb();
+        // SameBoyのbootromだとDMG Onlyなソフトでも動くので ppu.is_cgb = true にする。
+        // let is_cgb = cartridge.is_cgb();
+        // let is_cgb = true;
         Self {
             bootrom,
             wram: WRam::new(),
             hram: HRam::new(),
             cartridge,
-            ppu: Ppu::new(is_cgb),
+            ppu: Ppu::new(true),
             timer: Timer::default(),
             joypad: Joypad::new(),
             apu: Apu::new(audio),
