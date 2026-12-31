@@ -106,12 +106,14 @@ pub struct Ppu {
     obpd: Box<[u8; 0x40]>,
 
     // hdma src, dst
-    hdma_src: u16,
+    pub hdma_src: u16,
     hdma_dst: u16,
 
     // hdma
-    hblank_dma: Option<u16>,
-    general_dma: Option<u16>,
+    pub hblank_dma: Option<u16>,
+    pub hblank_started: bool,
+    pub hdma_status: u8,
+    pub general_dma: Option<u16>,
 }
 
 #[repr(C)]
@@ -156,6 +158,8 @@ impl Ppu {
             hdma_dst: 0,
 
             hblank_dma: None,
+            hblank_started: false,
+            hdma_status: 0xFF,
             general_dma: None,
         }
     }
@@ -193,7 +197,7 @@ impl Ppu {
             0xFF55 => if let Some(blocks) = self.hblank_dma {
                 (blocks - 1) as u8
             } else {
-                0xFF
+                self.hdma_status
             },
             0xFF68 => self.bgpi,
             0xFF69 => if self.mode != Mode::Drawing {
@@ -243,7 +247,8 @@ impl Ppu {
             0xFF53 => self.hdma_dst = (self.hdma_dst & 0xF0) | ((val as u16) & 0x1F) << 8,
             0xFF54 => self.hdma_dst = (self.hdma_dst & 0x1F00) | ((val as u16) & 0xF0),
             0xFF55 => {
-                if self.hblank_dma.is_some() && val & 0x80 == 0 {
+                if let Some(blocks) = self.hblank_dma && val & 0x80 == 0 {
+                    self.hdma_status = 0x80 | (blocks - 1) as u8;
                     self.hblank_dma = None;
                 } else {
                     let blocks = (val & 0x7F) as u16 + 1;
@@ -508,6 +513,7 @@ impl Ppu {
                 self.render_window(&mut bg_prio, &mut bg_attr_prio);
                 self.render_sprite(&bg_prio, &bg_attr_prio);
                 self.mode = Mode::HBlank;
+                self.hblank_started = true;
                 self.cycles = 51;
                 if self.stat & HBLANK_INT > 0{
                     interrupts.irq(interrupts::STAT);
@@ -537,6 +543,12 @@ impl Ppu {
         let g = ((color >> 5) & 0x1F) as u8;
         let b = ((color >> 10) & 0x1F) as u8;
         [r, g, b].map(|color| (color << 3) | (color >> 2))
+    }
+    
+    pub fn hdma_write(&mut self, val: u8) {
+        self.vram[self.vram_bank][self.hdma_dst as usize & 0x1FFF] = val;
+        self.hdma_src = self.hdma_src.wrapping_add(1);
+        self.hdma_dst = (self.hdma_dst + 1) & 0x1FFF;
     }
 
     pub fn pixel_buffer(&self) -> Box<[u8]> {

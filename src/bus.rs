@@ -21,6 +21,7 @@ pub struct Bus {
     pub timer: Timer,
     pub joypad: Joypad,
     pub ppu: Ppu,
+    pub dma_stall: u16,
 }
 impl Bus {
     pub fn new(bootrom: Bootrom, cartridge: Cartridge, audio: Audio) -> Self {
@@ -34,6 +35,7 @@ impl Bus {
             timer: Timer::default(),
             joypad: Joypad::new(),
             apu: Apu::new(audio),
+            dma_stall: 0,
         }
     }
     pub fn read(&self, interrupts: &Interrupts, addr: u16) -> u8 {
@@ -82,6 +84,37 @@ impl Bus {
             },
             0xFF80..=0xFFFE => self.hram.write(addr, val),
             _               => (),
+        }
+    }
+
+    pub fn run_general_dma(&mut self, interrupts: &Interrupts) {
+        let Some(blocks) = self.ppu.general_dma.take() else {return};
+        self.dma_stall = blocks * 8;
+        for _ in 0..blocks {
+            self.transfer_hdma_block(interrupts);
+        }
+        self.ppu.hdma_status = 0xFF;
+    }
+    pub fn run_hblank_dma(&mut self, interrupts: &Interrupts) {
+        if !self.ppu.hblank_started { return; }
+        self.ppu.hblank_started = false;
+
+        let Some(blocks) = self.ppu.hblank_dma else { return };
+        self.transfer_hdma_block(interrupts);
+        self.dma_stall += 8;
+
+        if blocks > 1 {
+            self.ppu.hblank_dma = Some(blocks - 1);
+        } else {
+            self.ppu.hblank_dma = None;
+            self.ppu.hdma_status = 0xFF;
+        }
+    }
+
+    fn transfer_hdma_block(&mut self, interrupts: &Interrupts) {
+        for _ in 0..16 {
+            let val = self.read(interrupts, self.ppu.hdma_src);
+            self.ppu.hdma_write(val);
         }
     }
 
