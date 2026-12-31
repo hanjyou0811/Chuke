@@ -1,6 +1,27 @@
 use crate::{cpu::interrupts::{self, Interrupts}, ppu::Mode::Drawing};
 use std::iter;
 
+#[cfg(test)]
+mod hdma_tests {
+    use super::Ppu;
+
+    #[test]
+    fn cancellation_preserves_remaining_blocks_without_starting_gdma() {
+        let mut ppu = Ppu::new(true);
+        assert_eq!(ppu.read(0xFF55), 0xFF);
+        ppu.write(0xFF55, 0x82);
+        assert_eq!(ppu.read(0xFF55), 2);
+        // 1ブロック転送済みの状態。
+        ppu.hblank_dma = Some(2);
+        ppu.write(0xFF55, 0x00);
+        assert_eq!(ppu.hblank_dma, None);
+        assert_eq!(ppu.general_dma, None);
+        assert_eq!(ppu.read(0xFF55), 0x81);
+        ppu.write(0xFF55, 0x80);
+        assert_eq!(ppu.read(0xFF55), 0);
+    }
+}
+
 // lcdcレジスタ
 const PPU_ENABLE: u8 = 1 << 7;
 const WINDOW_TILE_MAP: u8 = 1 << 6;
@@ -84,6 +105,14 @@ pub struct Ppu {
     // ff6b obj palette data
     obpi: u8, 
     obpd: Box<[u8; 0x40]>,
+
+    // hdma src, dst
+    hdma_src: u16,
+    hdma_dst: u16,
+
+    // hdma
+    hblank_dma: Option<u16>,
+    general_dma: Option<u16>,
 }
 
 #[repr(C)]
@@ -123,6 +152,12 @@ impl Ppu {
             bgpd: Box::new([0; 0x40]),
             obpi: 0, 
             obpd: Box::new([0; 0x40]),
+
+            hdma_src: 0,
+            hdma_dst: 0,
+
+            hblank_dma: None,
+            general_dma: None,
         }
     }
 
@@ -156,6 +191,11 @@ impl Ppu {
             0xFF4A => self.wy,
             0xFF4B => self.wx,
             0xFF4F => 0xFE | self.vram_bank as u8,
+            0xFF55 => if let Some(blocks) = self.hblank_dma {
+                (blocks - 1) as u8
+            } else {
+                0xFF
+            },
             0xFF68 => self.bgpi,
             0xFF69 => if self.mode != Mode::Drawing {
                 self.bgpd[(self.bgpi & 0x3F) as usize]
@@ -199,6 +239,23 @@ impl Ppu {
             0xFF4A => self.wy = val,
             0xFF4B => self.wx = val,
             0xFF4F => self.vram_bank = (val & 0x01) as usize,
+            0xFF51 => self.hdma_src = (self.hdma_src & 0xF0) | ((val as u16) & 0xFF) << 8,
+            0xFF52 => self.hdma_src = (self.hdma_src & 0xFF00) | ((val as u16) & 0xF0),
+            0xFF53 => self.hdma_dst = (self.hdma_dst & 0xF0) | ((val as u16) & 0x1F) << 8,
+            0xFF54 => self.hdma_dst = (self.hdma_dst & 0x1F00) | ((val as u16) & 0xF0),
+            0xFF55 => {
+                if self.hblank_dma.is_some() && val & 0x80 == 0 {
+                    self.hblank_dma = None;
+                } else {
+                    let blocks = (val & 0x7F) as u16 + 1;
+
+                    if val & 0x80 == 0 {
+                        self.general_dma = Some(blocks);
+                    } else {
+                        self.hblank_dma = Some(blocks);
+                    }
+                }
+            },
             0xFF68 => self.bgpi = val,
             0xFF69 => if self.mode != Drawing {
                 self.bgpd[(self.bgpi & 0x3F) as usize] = val;
