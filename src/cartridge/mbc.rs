@@ -16,7 +16,7 @@ pub enum Mbc {
     },
     Mbc3 {
         sram_enable: bool,
-        low_bank: usize,
+        rom_bank: usize,
         ram_bank: usize,
         rom_banks: usize,
         // for rtc
@@ -50,7 +50,7 @@ impl Mbc {
             },
             0x0F..=0x13 => Self::Mbc3 {
                 sram_enable: false,
-                low_bank: 0b0001,
+                rom_bank: 0b0001,
                 ram_bank: 0b00,
                 rom_banks,
                 rtc_mode: false,
@@ -104,13 +104,13 @@ impl Mbc {
             },
             Self::Mbc3 {
                 ref mut sram_enable,
-                ref mut low_bank,
+                ref mut rom_bank,
                 ref mut ram_bank,
                 ref mut rtc_mode,
                 ..
             } => match addr {
                 0x0000..=0x1FFF => *sram_enable = val & 0xF == 0xA,
-                0x2000..=0x3FFF => *low_bank = if val & 0x7f == 0 {
+                0x2000..=0x3FFF => *rom_bank = if val & 0x7f == 0 {
                     0b00001
                 } else {
                     (val & 0x7f) as usize
@@ -203,7 +203,7 @@ impl Mbc {
                 }
             },
             Self::Mbc3 {
-                low_bank,
+                rom_bank,
                 ram_bank,
                 rom_banks,
                 ..
@@ -213,7 +213,7 @@ impl Mbc {
                         (addr & 0x3FFF) as usize
                     },
                     0x4000..=0x7FFF => {
-                        ((*low_bank & (*rom_banks - 1) )<< 14) | (addr & 0x3FFF) as usize
+                        ((*rom_bank & (*rom_banks - 1) )<< 14) | (addr & 0x3FFF) as usize
                     },
                     0xA000..=0xBFFF => {
                         (*ram_bank << 13) | (addr & 0x1FFF) as usize
