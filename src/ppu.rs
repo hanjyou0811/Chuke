@@ -1,5 +1,4 @@
 use crate::{cpu::interrupts::{self, Interrupts}, ppu::Mode::Drawing};
-use std::iter;
 
 #[cfg(test)]
 mod hdma_tests {
@@ -86,7 +85,7 @@ pub struct Ppu {
     vram: Box<[[u8; 0x2000]; 2]>,
     vram_bank: usize,
     oam: Box<[u8; 0xA0]>,
-    buffer: Box<[u8; LCD_WIDTH * LCD_HEIGHT]>,
+    buffer: Box<[[u8; 3]; LCD_WIDTH * LCD_HEIGHT]>,
 
     cycles: usize,
 
@@ -142,7 +141,7 @@ impl Ppu {
             vram: Box::new([[0; 0x2000]; 2]),
             vram_bank: 0,
             oam: Box::new([0; 0xA0]),
-            buffer: Box::new([0; LCD_WIDTH * LCD_HEIGHT]),
+            buffer: Box::new([[0; 3]; LCD_WIDTH * LCD_HEIGHT]),
             cycles: 20,
             wly: 0,
             oam_dma: None,
@@ -274,18 +273,18 @@ impl Ppu {
         }
     }
 
-    fn get_pixel_from_tile(&self, tile_idx: usize, row: u8, col: u8) -> u8 {
+    fn get_pixel_from_tile(&self, bank: usize, tile_idx: usize, row: u8, col: u8) -> u8 {
         let r = (row * 2) as usize;
         let c = (7 - col) as usize;
         let tile_addr = tile_idx << 4;
-        let low = self.vram[self.vram_bank][(tile_addr | r) & 0x1FFF];
-        let high = self.vram[self.vram_bank][(tile_addr | (r + 1)) & 0x1FFF];
+        let low = self.vram[bank][(tile_addr | r) & 0x1FFF];
+        let high = self.vram[bank][(tile_addr | (r + 1)) & 0x1FFF];
         (((high >> c) & 1) << 1) | ((low >> c) & 1)
     }
 
     fn get_tile_idx_from_tile_map(&self, tile_map: bool, row: u8, col: u8) -> usize {
         let start_addr: usize = 0x1800 | ((tile_map as usize) << 10);
-        let ret = self.vram[self.vram_bank][start_addr | (((row as usize) << 5) + col as usize)];
+        let ret = self.vram[0][start_addr | (((row as usize) << 5) + col as usize)];
         if self.lcdc & TILE_DATA_ADDRESSING_MODE > 0 {
             ret as usize
         } else {
@@ -293,8 +292,13 @@ impl Ppu {
         }
     }
 
-    fn render_bg(&mut self, bg_prio: &mut [bool; LCD_WIDTH]) {
-        if self.lcdc & BG_WINDOW_ENABLE == 0 {
+    fn get_tile_attr_from_tile_map(&self, tile_map: bool, row: u8, col: u8) -> u8 {
+        let start_addr: usize = 0x1800 | ((tile_map as usize) << 10);
+        self.vram[1][start_addr | (((row as usize) << 5) + col as usize)]
+    }
+
+    fn render_bg(&mut self, bg_prio: &mut [bool; LCD_WIDTH], bg_attr_prio: &mut [bool; LCD_WIDTH]) {
+        if !self.is_cgb && self.lcdc & BG_WINDOW_ENABLE == 0 {
             return ;
         }
         let y = self.ly.wrapping_add(self.scy);
@@ -305,21 +309,28 @@ impl Ppu {
                 self.lcdc & BG_TILE_MAP > 0,
                 y >> 3, x >> 3
             );
-            let pixel = self.get_pixel_from_tile(tile_idx, y & 7, x & 7);
+            let attr = if self.is_cgb {
+                self.get_tile_attr_from_tile_map(self.lcdc & BG_TILE_MAP > 0, y >> 3, x >> 3)
+            } else {
+                0
+            };
+            let bank = ((attr >> 3) & 1) as usize;
+            let row = if attr & Y_FLIP > 0 { 7 - (y & 7) } else { y & 7 };
+            let col = if attr & X_FLIP > 0 { 7 - (x & 7) } else { x & 7 };
+            let pixel = self.get_pixel_from_tile(bank, tile_idx, row, col);
 
-            self.buffer[(self.ly as usize * LCD_WIDTH) + i] = match (
-                self.bgp >> (pixel << 1)) & 0b11 {
-                    0b00 => 0xFF,
-                    0b01 => 0xAA,
-                    0b10 => 0x55,
-                    _    => 0x00,
+            self.buffer[(self.ly as usize * LCD_WIDTH) + i] = if self.is_cgb {
+                Self::get_cgb_color(&self.bgpd, attr & 0b111, pixel)
+            } else {
+                Self::get_dmg_color(self.bgp, pixel)
             };
             bg_prio[i] = pixel != 0;
+            bg_attr_prio[i] = (attr & 0x80) != 0;
         }
     }
 
-    fn render_window(&mut self, bg_prio: &mut [bool; LCD_WIDTH]) {
-        if self.lcdc & BG_WINDOW_ENABLE == 0 || self.lcdc & WINDOW_ENABLE == 0 || self.wy > self.ly {
+    fn render_window(&mut self, bg_prio: &mut [bool; LCD_WIDTH], bg_attr_prio: &mut [bool; LCD_WIDTH]) {
+        if (!self.is_cgb && self.lcdc & BG_WINDOW_ENABLE == 0) || self.lcdc & WINDOW_ENABLE == 0 || self.wy > self.ly {
             return ;
         }
         let mut wly_add = 0;
@@ -335,20 +346,28 @@ impl Ppu {
                 self.lcdc & WINDOW_TILE_MAP > 0,
                 y >> 3, x >>3
             );
-            let pixel = self.get_pixel_from_tile(tile_idx, y & 7, x & 7);
+            let attr = if self.is_cgb {
+                self.get_tile_attr_from_tile_map(self.lcdc & WINDOW_TILE_MAP > 0, y >> 3, x >> 3)
+            } else {
+                0
+            };
+            let bank = ((attr >> 3) & 1) as usize;
+            let row = if attr & Y_FLIP > 0 { 7 - (y & 7)} else { y & 7 };
+            let col = if attr & X_FLIP > 0 { 7 - (x & 7)} else { x & 7 };
+            let pixel = self.get_pixel_from_tile(bank, tile_idx, row, col);
 
-            self.buffer[(self.ly as usize * LCD_WIDTH) + i] = match (self.bgp >> (pixel << 1)) & 0b11 {
-                0b00 => 0xFF,
-                0b01 => 0xAA,
-                0b10 => 0x55,
-                _    => 0x00,
+            self.buffer[(self.ly as usize * LCD_WIDTH) + i] = if self.is_cgb {
+                Self::get_cgb_color(&self.bgpd, attr & 0b111, pixel)
+            } else {
+                Self::get_dmg_color(self.bgp, pixel)
             };
             bg_prio[i] = pixel != 0;
+            bg_attr_prio[i] = (attr & 0x80) != 0;
         }
         self.wly += wly_add;
     }
 
-    fn render_sprite(&mut self, bg_prio: &[bool; LCD_WIDTH]) {
+    fn render_sprite(&mut self, bg_prio: &[bool; LCD_WIDTH], bg_attr_prio: &[bool; LCD_WIDTH]) {
         if self.lcdc & SPRITE_ENABLE == 0 {
             return ;
         }
@@ -368,8 +387,9 @@ impl Ppu {
             }
         }).take(10).collect();
         sprites.reverse();
-        sprites.sort_by(|&a, &b| b.x.cmp(&a.x));
-
+        if !self.is_cgb {
+            sprites.sort_by(|&a, &b| b.x.cmp(&a.x));
+        }
         for sprite in sprites {
             let palette = if sprite.flags & PALETTE > 0 { self.obp1 } else { self.obp0 };
             let mut tile_idx = sprite.tile_idx as usize;
@@ -390,17 +410,19 @@ impl Ppu {
                 } else {
                     col
                 };
-                let pixel = self.get_pixel_from_tile(tile_idx, row, col_flipped);
+                let bank = if self.is_cgb { ((sprite.flags >> 3) & 1) as usize} else { 0 };
+                let pixel = self.get_pixel_from_tile(bank, tile_idx, row, col_flipped);
                 let i = sprite.x.wrapping_add(col) as usize;
                 if i < LCD_WIDTH && pixel > 0 {
-                    if sprite.flags & OBJ2BG_PRIORIY == 0 || bg_prio[i] == false {
-                        self.buffer[(self.ly as usize * LCD_WIDTH) + i] = match (
-                            palette >> (pixel << 1)) & 0b11 {
-                                0b00 => 0xFF,
-                                0b01 => 0xAA,
-                                0b10 => 0x55,
-                                _    => 0x00,
-                        };
+                    let sprite_front = bg_prio[i] == false 
+                        || (self.is_cgb && self.lcdc & BG_WINDOW_ENABLE == 0) 
+                        || (sprite.flags & OBJ2BG_PRIORIY == 0 && bg_attr_prio[i] == false);
+                    if sprite_front {
+                        self.buffer[(self.ly as usize * LCD_WIDTH) + i] = if self.is_cgb {
+                            Self::get_cgb_color(&self.obpd, sprite.flags & 0b111, pixel)
+                        } else {
+                            Self::get_dmg_color(palette, pixel)
+                        }
                     }
                 }
             }
@@ -441,6 +463,7 @@ impl Ppu {
         
         let mut ret = false;
         let mut bg_prio = [false; LCD_WIDTH];
+        let mut bg_attr_prio = [false; LCD_WIDTH];
         match self.mode {
             Mode::HBlank => {
                 self.ly += 1;
@@ -481,9 +504,9 @@ impl Ppu {
                 self.cycles = 43;
             },
             Mode::Drawing => {
-                self.render_bg(&mut bg_prio);
-                self.render_window(&mut bg_prio);
-                self.render_sprite(&mut bg_prio);
+                self.render_bg(&mut bg_prio, &mut bg_attr_prio);
+                self.render_window(&mut bg_prio, &mut bg_attr_prio);
+                self.render_sprite(&bg_prio, &bg_attr_prio);
                 self.mode = Mode::HBlank;
                 self.cycles = 51;
                 if self.stat & HBLANK_INT > 0{
@@ -494,8 +517,30 @@ impl Ppu {
         ret
     }
 
+    fn get_dmg_color(palette: u8, pixel: u8) -> [u8; 3] {
+        let val = match (palette >> (pixel << 1)) & 0b11 {
+            0b00 => 0xFF,
+            0b01 => 0xAA,
+            0b10 => 0x55,
+            _    => 0x00,
+        };
+        [val; 3]
+    }
+
+    fn get_cgb_color(palette_data : &[u8; 0x40], palette: u8, pixel: u8) -> [u8; 3] {
+        let addr = (palette * 8 + pixel * 2) as usize;
+        let low = palette_data[addr] as u16;
+        let high = palette_data[addr + 1] as u16;
+        let color = (high << 8) | low;
+
+        let r = (color & 0x1F) as u8;
+        let g = ((color >> 5) & 0x1F) as u8;
+        let b = ((color >> 10) & 0x1F) as u8;
+        [r, g, b].map(|color| (color << 3) | (color >> 2))
+    }
+
     pub fn pixel_buffer(&self) -> Box<[u8]> {
-        self.buffer.iter().flat_map(|p| iter::repeat(*p).take(3)).collect()
+        self.buffer.iter().flatten().copied().collect()
     }
 
     pub fn set_mode(&mut self, is_cgb: bool) {
