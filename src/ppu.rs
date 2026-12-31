@@ -217,23 +217,28 @@ impl Ppu {
         }
     }
 
-    fn get_pixel_from_tile(&self, tile_idx: usize, row: u8, col: u8) -> u8 {
+    fn get_pixel_from_tile(&self, bank: usize, tile_idx: usize, row: u8, col: u8) -> u8 {
         let r = (row * 2) as usize;
         let c = (7 - col) as usize;
         let tile_addr = tile_idx << 4;
-        let low = self.vram[self.vram_bank][(tile_addr | r) & 0x1FFF];
-        let high = self.vram[self.vram_bank][(tile_addr | (r + 1)) & 0x1FFF];
+        let low = self.vram[bank][(tile_addr | r) & 0x1FFF];
+        let high = self.vram[bank][(tile_addr | (r + 1)) & 0x1FFF];
         (((high >> c) & 1) << 1) | ((low >> c) & 1)
     }
 
     fn get_tile_idx_from_tile_map(&self, tile_map: bool, row: u8, col: u8) -> usize {
         let start_addr: usize = 0x1800 | ((tile_map as usize) << 10);
-        let ret = self.vram[self.vram_bank][start_addr | (((row as usize) << 5) + col as usize)];
+        let ret = self.vram[0][start_addr | (((row as usize) << 5) + col as usize)];
         if self.lcdc & TILE_DATA_ADDRESSING_MODE > 0 {
             ret as usize
         } else {
             ((ret as i8 as i16) + 0x100) as usize
         }
+    }
+
+    fn get_tile_attr_from_tile_map(&self, tile_map: bool, row: u8, col: u8) -> u8 {
+        let start_addr: usize = 0x1800 | ((tile_map as usize) << 10);
+        self.vram[1][start_addr | (((row as usize) << 5) + col as usize)]
     }
 
     fn render_bg(&mut self, bg_prio: &mut [bool; LCD_WIDTH]) {
@@ -248,7 +253,15 @@ impl Ppu {
                 self.lcdc & BG_TILE_MAP > 0,
                 y >> 3, x >> 3
             );
-            let pixel = self.get_pixel_from_tile(tile_idx, y & 7, x & 7);
+            let attr = if self.is_cgb {
+                self.get_tile_attr_from_tile_map(self.lcdc & BG_TILE_MAP > 0, y >> 3, x >> 3)
+            } else {
+                0
+            };
+            let bank = ((attr >> 3) & 1) as usize;
+            let row = if attr & Y_FLIP > 0 { 7 - (y & 7) } else { y & 7 };
+            let col = if attr & X_FLIP > 0 { 7 - (x & 7) } else { x & 7 };
+            let pixel = self.get_pixel_from_tile(bank, tile_idx, row, col);
 
             self.buffer[(self.ly as usize * LCD_WIDTH) + i] = match (
                 self.bgp >> (pixel << 1)) & 0b11 {
@@ -278,7 +291,15 @@ impl Ppu {
                 self.lcdc & WINDOW_TILE_MAP > 0,
                 y >> 3, x >>3
             );
-            let pixel = self.get_pixel_from_tile(tile_idx, y & 7, x & 7);
+            let attr = if self.is_cgb {
+                self.get_tile_attr_from_tile_map(self.lcdc & WINDOW_TILE_MAP > 0, y >> 3, x >> 3)
+            } else {
+                0
+            };
+            let bank = ((attr >> 3) & 1) as usize;
+            let row = if attr & Y_FLIP > 0 { 7 - (y & 7)} else { y & 7 };
+            let col = if attr & X_FLIP > 0 { 7 - (x & 7)} else { x & 7 };
+            let pixel = self.get_pixel_from_tile(bank, tile_idx, row, col);
 
             self.buffer[(self.ly as usize * LCD_WIDTH) + i] = match (self.bgp >> (pixel << 1)) & 0b11 {
                 0b00 => 0xFF,
@@ -333,7 +354,7 @@ impl Ppu {
                 } else {
                     col
                 };
-                let pixel = self.get_pixel_from_tile(tile_idx, row, col_flipped);
+                let pixel = self.get_pixel_from_tile(0, tile_idx, row, col_flipped);
                 let i = sprite.x.wrapping_add(col) as usize;
                 if i < LCD_WIDTH && pixel > 0 {
                     if sprite.flags & OBJ2BG_PRIORIY == 0 || bg_prio[i] == false {
