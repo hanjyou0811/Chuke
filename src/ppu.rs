@@ -1,5 +1,26 @@
 use crate::{cpu::interrupts::{self, Interrupts}, ppu::Mode::Drawing};
 
+#[cfg(test)]
+mod hdma_tests {
+    use super::Ppu;
+
+    #[test]
+    fn cancellation_preserves_remaining_blocks_without_starting_gdma() {
+        let mut ppu = Ppu::new(true);
+        assert_eq!(ppu.read(0xFF55), 0xFF);
+        ppu.write(0xFF55, 0x82);
+        assert_eq!(ppu.read(0xFF55), 2);
+        // 1ブロック転送済みの状態。
+        ppu.hblank_dma = Some(2);
+        ppu.write(0xFF55, 0x00);
+        assert_eq!(ppu.hblank_dma, None);
+        assert_eq!(ppu.general_dma, None);
+        assert_eq!(ppu.read(0xFF55), 0x81);
+        ppu.write(0xFF55, 0x80);
+        assert_eq!(ppu.read(0xFF55), 0);
+    }
+}
+
 // lcdcレジスタ
 const PPU_ENABLE: u8 = 1 << 7;
 const WINDOW_TILE_MAP: u8 = 1 << 6;
@@ -83,6 +104,16 @@ pub struct Ppu {
     // ff6b obj palette data
     obpi: u8, 
     obpd: Box<[u8; 0x40]>,
+
+    // hdma src, dst
+    pub hdma_src: u16,
+    hdma_dst: u16,
+
+    // hdma
+    pub hblank_dma: Option<u16>,
+    pub hblank_started: bool,
+    pub hdma_status: u8,
+    pub general_dma: Option<u16>,
 }
 
 #[repr(C)]
@@ -122,6 +153,14 @@ impl Ppu {
             bgpd: Box::new([0; 0x40]),
             obpi: 0, 
             obpd: Box::new([0; 0x40]),
+
+            hdma_src: 0,
+            hdma_dst: 0,
+
+            hblank_dma: None,
+            hblank_started: false,
+            hdma_status: 0xFF,
+            general_dma: None,
         }
     }
 
@@ -155,6 +194,11 @@ impl Ppu {
             0xFF4A => self.wy,
             0xFF4B => self.wx,
             0xFF4F => 0xFE | self.vram_bank as u8,
+            0xFF55 => if let Some(blocks) = self.hblank_dma {
+                (blocks - 1) as u8
+            } else {
+                self.hdma_status
+            },
             0xFF68 => self.bgpi,
             0xFF69 => if self.mode != Mode::Drawing {
                 self.bgpd[(self.bgpi & 0x3F) as usize]
@@ -198,6 +242,24 @@ impl Ppu {
             0xFF4A => self.wy = val,
             0xFF4B => self.wx = val,
             0xFF4F => self.vram_bank = (val & 0x01) as usize,
+            0xFF51 => self.hdma_src = (self.hdma_src & 0xF0) | ((val as u16) & 0xFF) << 8,
+            0xFF52 => self.hdma_src = (self.hdma_src & 0xFF00) | ((val as u16) & 0xF0),
+            0xFF53 => self.hdma_dst = (self.hdma_dst & 0xF0) | ((val as u16) & 0x1F) << 8,
+            0xFF54 => self.hdma_dst = (self.hdma_dst & 0x1F00) | ((val as u16) & 0xF0),
+            0xFF55 => {
+                if let Some(blocks) = self.hblank_dma && val & 0x80 == 0 {
+                    self.hdma_status = 0x80 | (blocks - 1) as u8;
+                    self.hblank_dma = None;
+                } else {
+                    let blocks = (val & 0x7F) as u16 + 1;
+
+                    if val & 0x80 == 0 {
+                        self.general_dma = Some(blocks);
+                    } else {
+                        self.hblank_dma = Some(blocks);
+                    }
+                }
+            },
             0xFF68 => self.bgpi = val,
             0xFF69 => if self.mode != Drawing {
                 self.bgpd[(self.bgpi & 0x3F) as usize] = val;
@@ -451,6 +513,7 @@ impl Ppu {
                 self.render_window(&mut bg_prio, &mut bg_attr_prio);
                 self.render_sprite(&bg_prio, &bg_attr_prio);
                 self.mode = Mode::HBlank;
+                self.hblank_started = true;
                 self.cycles = 51;
                 if self.stat & HBLANK_INT > 0{
                     interrupts.irq(interrupts::STAT);
@@ -480,6 +543,12 @@ impl Ppu {
         let g = ((color >> 5) & 0x1F) as u8;
         let b = ((color >> 10) & 0x1F) as u8;
         [r, g, b].map(|color| (color << 3) | (color >> 2))
+    }
+    
+    pub fn hdma_write(&mut self, val: u8) {
+        self.vram[self.vram_bank][self.hdma_dst as usize & 0x1FFF] = val;
+        self.hdma_src = self.hdma_src.wrapping_add(1);
+        self.hdma_dst = (self.hdma_dst + 1) & 0x1FFF;
     }
 
     pub fn pixel_buffer(&self) -> Box<[u8]> {

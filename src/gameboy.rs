@@ -84,7 +84,13 @@ impl GameBoy {
                         }
                     }
                 }
-                self.cpu.emulate_cycle(&mut self.bus);
+                self.bus.run_hblank_dma(&self.cpu.interrupts);
+                if self.bus.dma_stall > 0 {
+                    self.bus.dma_stall -= 1;
+                } else {
+                    self.cpu.emulate_cycle(&mut self.bus);
+                    self.bus.run_general_dma(&self.cpu.interrupts);
+                }
                 self.bus.timer.emulate_cycle(&mut self.cpu.interrupts);
                 self.bus.apu.emulate_cycle();
                 if let Some(addr) = self.bus.ppu.oam_dma {
