@@ -84,6 +84,7 @@ impl GameBoy {
                         }
                     }
                 }
+                self.bus.run_hblank_dma(&self.cpu.interrupts);
                 if self.bus.dma_stall > 0 {
                     self.bus.dma_stall -= 1;
                 } else {
@@ -102,7 +103,6 @@ impl GameBoy {
                         eprintln!("Failed to save cartridge data: {error}");
                     }
                 }
-                self.bus.run_hblank_dma(&self.cpu.interrupts);
                 elapsed += M_CYCLE_NANOS;
             }
         }
