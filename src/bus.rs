@@ -25,14 +25,12 @@ pub struct Bus {
 }
 impl Bus {
     pub fn new(bootrom: Bootrom, cartridge: Cartridge, audio: Audio) -> Self {
-        // SameBoyのbootromだとDMG Onlyなソフトでも動くので ppu.is_cgb = true にする。
-        // let is_cgb = cartridge.is_cgb();
-        // let is_cgb = true;
         Self {
             bootrom,
             wram: WRam::new(),
             hram: HRam::new(),
             cartridge,
+            // ブートROMはCGBモードを常に要求するので、終了時(FF50書き込み時)にflagを読んで切り替える
             ppu: Ppu::new(true),
             timer: Timer::default(),
             joypad: Joypad::new(),
