@@ -458,6 +458,18 @@ impl Ppu {
         ret
     }
 
+    fn get_cgb_color(palette_data : &[u8; 0x40], palette: u8, pixel: u8) -> [u8; 3] {
+        let addr = (palette * 8 + pixel * 2) as usize;
+        let low = palette_data[addr] as u16;
+        let high = palette_data[addr + 1] as u16;
+        let color = (high << 8) | low;
+
+        let r = (color & 0x1F) as u8;
+        let g = ((color >> 5) & 0x1F) as u8;
+        let b = ((color >> 10) & 0x1F) as u8;
+        [r, g, b].map(|color| (color << 3) | (color >> 2))
+    }
+
     pub fn pixel_buffer(&self) -> Box<[u8]> {
         self.buffer.iter().flat_map(|p| iter::repeat(*p).take(3)).collect()
     }
