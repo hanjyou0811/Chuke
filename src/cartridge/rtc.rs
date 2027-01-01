@@ -68,4 +68,23 @@ impl Rtc {
         };
         self.seconds = days * DAY + h * 60 * 60 + m * 60 + s;
     }
+    pub fn to_bytes(&self) -> [u8; 48] {
+        let mut data = [0; 48];
+        let regs = self.registers();
+        for i in 0..5 {
+            data[i * 4] = regs[i];
+            data[20 + i * 4] = self.latched[i];
+        }
+        data[40..48].copy_from_slice(&self.updated_at.to_le_bytes());
+        data
+    }
+    pub fn load(&mut self, data: &[u8]) {
+        let saved_at = u64::from_le_bytes(data[40..48].try_into().unwrap());
+        if saved_at == 0 { return; }
+        for i in 0..5 {
+            self.write(0x08 + i as u8, data[i * 4], self.updated_at);
+            self.latched[i] = data[20 + i * 4];
+        }
+        self.updated_at = saved_at;
+    }
 }

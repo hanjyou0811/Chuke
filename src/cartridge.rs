@@ -59,6 +59,7 @@ pub struct Cartridge {
     mbc: Mbc,
     is_cgb: bool, 
     save: SaveManager,
+    has_rtc: bool,
     pub header: CartridgeHeader,
 }
 impl Cartridge {
@@ -101,10 +102,16 @@ impl Cartridge {
             is_cgb: matches!(header.cgb_flag[0], 0x80 | 0xC0),
             // is_cgb: true,
             save: SaveManager::new(save_path, has_battery),
+            has_rtc: matches!(header.cartridge_type[0], 0x0F | 0x10),
             header,
         };
-        if let Err(error) = cartridge.save.load(&mut cartridge.sram) {
+        let mut data = cartridge.save_data();
+        if let Err(error) = cartridge.save.load(&mut data) {
             eprintln!("Failed to load save data: {error}");
+        }
+        cartridge.sram.copy_from_slice(&data[..sram_size]);
+        if cartridge.has_rtc && let Mbc::Mbc3 { ref mut rtc, .. } = cartridge.mbc {
+            rtc.load(&data[sram_size..]);
         }
         cartridge
     }
@@ -176,6 +183,7 @@ impl Cartridge {
                 },
                 Mbc::Mbc3 { rtc_reg: Some(reg), ref mut rtc, ..} => {
                     rtc.write(reg, val, Rtc::now());
+                    self.save.mark_dirty();
                     None
                 },
                 Mbc::Mbc3 { .. } => if !self.sram.is_empty() {
@@ -201,15 +209,22 @@ impl Cartridge {
         self.is_cgb
     }
 
+    fn save_data(&self) -> Vec<u8> {
+        let mut data = self.sram.to_vec();
+        if self.has_rtc && let Mbc::Mbc3 {ref rtc, ..} = self.mbc {
+            data.extend(rtc.to_bytes());
+        }
+        data
+    }
 
     pub fn save_if_ready(&mut self, current_frame: u64) -> io::Result<()> {
         if self.save.save_ready(current_frame) {
-            self.save.save(&self.sram, current_frame)?;
+            self.save.save(&self.save_data(), current_frame)?;
         }
         Ok(())
     }
 
     pub fn flush_save(&mut self, current_frame: u64) -> io::Result<()> {
-        self.save.save(&self.sram, current_frame)
+        self.save.save(&self.save_data(), current_frame)
     }
 }
