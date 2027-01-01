@@ -10,6 +10,7 @@ use crate::timer::Timer;
 use crate::joypad::{Joypad};
 use crate::apu::Apu;
 use crate::audio::Audio;
+use crate::serial::Serial;
 use std::io;
 
 pub struct Bus {
@@ -21,6 +22,7 @@ pub struct Bus {
     pub timer: Timer,
     pub joypad: Joypad,
     pub ppu: Ppu,
+    pub serial: Serial,
     pub dma_stall: u16,
 }
 impl Bus {
@@ -35,6 +37,7 @@ impl Bus {
             timer: Timer::default(),
             joypad: Joypad::new(),
             apu: Apu::new(audio),
+            serial: Serial::default(),
             dma_stall: 0,
         }
     }
@@ -50,6 +53,7 @@ impl Bus {
             0xA000..=0xBFFF => self.cartridge.read(addr),
             0xFE00..=0xFE9F => self.ppu.read(addr),
             0xFF00          => self.joypad.read(),
+            0xFF01..=0xFF02 => self.serial.read(addr),
             0xFF04..=0xFF07 => self.timer.read(addr),
             0xFF10..=0xFF26 | 0xFF30..=0xFF3F => self.apu.read(addr),
             0xFF40..=0xFF4B | 0xFF4F | 0xFF68..=0xFF6B => self.ppu.read(addr),
@@ -71,6 +75,7 @@ impl Bus {
             0xA000..=0xBFFF => self.cartridge.write(addr, val),
             0xFE00..=0xFE9F => self.ppu.write(addr, val),
             0xFF00          => self.joypad.write(addr, val),
+            0xFF01..=0xFF02 => self.serial.write(addr, val),
             0xFF04..=0xFF07 => self.timer.write(addr, val),
             0xFF10..=0xFF26 | 0xFF30..=0xFF3F => self.apu.write(addr, val),
             0xFF40..=0xFF4B | 0xFF4F | 0xFF68..=0xFF6B  => self.ppu.write(addr, val),

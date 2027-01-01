@@ -92,6 +92,7 @@ impl GameBoy {
                     self.bus.run_general_dma(&self.cpu.interrupts);
                 }
                 self.bus.timer.emulate_cycle(&mut self.cpu.interrupts);
+                self.bus.serial.emulate_cycle(&mut self.cpu.interrupts);
                 self.bus.apu.emulate_cycle();
                 if let Some(addr) = self.bus.ppu.oam_dma {
                     self.bus.ppu.oam_dma_emulate_cycle(self.bus.read(&self.cpu.interrupts, addr));
