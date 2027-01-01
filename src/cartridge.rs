@@ -1,7 +1,7 @@
 mod mbc;
 mod rtc;
 use mbc::Mbc;
-use crate::{cartridge::rtc::Rtc, save::SaveManager};
+use crate::{cartridge::rtc::Rtc, save::{SaveManager, SaveStore}};
 use std::{io, path::PathBuf};
 
 #[repr(C)]
@@ -64,6 +64,15 @@ pub struct Cartridge {
 }
 impl Cartridge {
     pub fn new(rom: Box<[u8]>, save_path: PathBuf) -> Self {
+        Self::with_store(rom, SaveStore::File(save_path))
+    }
+
+    // ファイルを使わず、セーブデータを直接受け取る
+    pub fn with_save_data(rom: Box<[u8]>, save_data: Vec<u8>) -> Self {
+        Self::with_store(rom, SaveStore::Memory(save_data))
+    }
+
+    fn with_store(rom: Box<[u8]>, store: SaveStore) -> Self {
         let header = CartridgeHeader::new(rom[0x100..0x150].try_into().unwrap());
         let title = str::from_utf8(&header.title).unwrap().trim_end_matches('\0').to_string();
         let rom_size = header.rom_size();
@@ -101,7 +110,7 @@ impl Cartridge {
             mbc,
             is_cgb: matches!(header.cgb_flag[0], 0x80 | 0xC0),
             // is_cgb: true,
-            save: SaveManager::new(save_path, has_battery),
+            save: SaveManager::new(store, has_battery),
             has_rtc: matches!(header.cartridge_type[0], 0x0F | 0x10),
             header,
         };
@@ -215,6 +224,20 @@ impl Cartridge {
             data.extend(rtc.to_bytes());
         }
         data
+    }
+
+    pub fn title(&self) -> String {
+        String::from_utf8_lossy(&self.header.title).trim_end_matches('\0').to_string()
+    }
+
+    // 前回から変更があれば、セーブデータを返す
+    pub fn take_save_data(&mut self) -> Option<Vec<u8>> {
+        if !self.save.is_dirty() {
+            return None;
+        }
+        let data = self.save_data();
+        self.save.save(&data, 0).ok()?;
+        Some(data)
     }
 
     pub fn save_if_ready(&mut self, current_frame: u64) -> io::Result<()> {
