@@ -645,6 +645,11 @@ impl Cpu {
     }
 
     pub fn stop(&mut self, bus: &mut Bus) {
+        if bus.speed_switch {
+            bus.double_speed = !bus.double_speed;
+            bus.speed_switch = false;
+            bus.timer.write(0xFF04, 0);
+        }
         self.fetch(bus);
     }
 
