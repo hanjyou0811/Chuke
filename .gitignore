@@ -2,3 +2,4 @@
 /roms
 *.md
 !README.md
+/web/pkg

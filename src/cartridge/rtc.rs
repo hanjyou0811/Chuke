@@ -1,5 +1,3 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 const DAY: u64 = 24 * 60 * 60;
 
 pub struct Rtc {
@@ -15,8 +13,15 @@ impl Rtc {
         Self { seconds: 0, updated_at: now, halted: false,
                carry: false, latched: [0; 5], latch_ready: false }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn now() -> u64 {
+        use std::time::{SystemTime, UNIX_EPOCH};
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+    }
+    // ブラウザではSystemTimeが使えないので、JavaScriptの時刻を使う
+    #[cfg(target_arch = "wasm32")]
+    pub fn now() -> u64 {
+        (js_sys::Date::now() / 1000.0) as u64
     }
     fn update(&mut self, now: u64) {
         let elapsed = now.saturating_sub(self.updated_at);

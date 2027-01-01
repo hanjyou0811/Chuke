@@ -7,8 +7,14 @@ use std::{
 const QUIET_FRAMES: u64 = 15;
 const MAX_DIRTY_FRAMES: u64 = 300;
 
+// セーブデータの置き場所
+pub enum SaveStore {
+    File(PathBuf),
+    Memory(Vec<u8>),    // ブラウザなど、ファイルを使えない環境用
+}
+
 pub struct SaveManager {
-    path: PathBuf,
+    store: SaveStore,
     enabled: bool,
     dirty: bool,
     wrote_this_frame: bool,
@@ -17,9 +23,9 @@ pub struct SaveManager {
 }
 
 impl SaveManager {
-    pub fn new(path: PathBuf, enabled: bool) -> Self {
+    pub fn new(store: SaveStore, enabled: bool) -> Self {
         Self {
-            path,
+            store,
             enabled,
             dirty: false,
             wrote_this_frame: false,
@@ -33,10 +39,13 @@ impl SaveManager {
             return Ok(());
         }
 
-        let data = match fs::read(&self.path) {
-            Ok(data) => data,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
+        let data = match &self.store {
+            SaveStore::File(path) => match fs::read(path) {
+                Ok(data) => data,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error),
+            },
+            SaveStore::Memory(data) => data.clone(),
         };
 
         let copy_len = data.len().min(ram.len());
@@ -75,7 +84,10 @@ impl SaveManager {
             return Ok(());
         }
 
-        save_atomic(&self.path, ram)?;
+        match &mut self.store {
+            SaveStore::File(path) => save_atomic(path, ram)?,
+            SaveStore::Memory(data) => *data = ram.to_vec(),
+        }
         self.dirty = false;
         self.wrote_this_frame = false;
         self.last_save_frame = current_frame;

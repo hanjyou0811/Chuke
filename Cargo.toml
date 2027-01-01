@@ -3,6 +3,9 @@ name = "Chuke"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = ["web"]
+
 [features]
 default = ["desktop"]
 desktop = ["dep:sdl2"]
@@ -14,3 +17,6 @@ required-features = ["desktop"]
 
 [dependencies]
 sdl2 = { version = "0.35.2", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
