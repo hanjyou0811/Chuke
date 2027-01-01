@@ -23,6 +23,8 @@ pub struct Bus {
     pub joypad: Joypad,
     pub ppu: Ppu,
     pub serial: Serial,
+    pub double_speed: bool,
+    pub speed_switch: bool,
     pub dma_stall: u16,
 }
 impl Bus {
@@ -38,6 +40,8 @@ impl Bus {
             joypad: Joypad::new(),
             apu: Apu::new(audio),
             serial: Serial::default(),
+            double_speed: false,
+            speed_switch: false,
             dma_stall: 0,
         }
     }
@@ -57,6 +61,7 @@ impl Bus {
             0xFF04..=0xFF07 => self.timer.read(addr),
             0xFF10..=0xFF26 | 0xFF30..=0xFF3F => self.apu.read(addr),
             0xFF40..=0xFF4B | 0xFF4F | 0xFF68..=0xFF6B => self.ppu.read(addr),
+            0xFF4D => (self.double_speed as u8) << 7 | 0x7E | self.speed_switch as u8,
             0xFF55 => self.ppu.read(addr),
             0xFF0F          => interrupts.read(addr),
             0xFFFF          => interrupts.read(addr),
@@ -79,6 +84,9 @@ impl Bus {
             0xFF04..=0xFF07 => self.timer.write(addr, val),
             0xFF10..=0xFF26 | 0xFF30..=0xFF3F => self.apu.write(addr, val),
             0xFF40..=0xFF4B | 0xFF4F | 0xFF68..=0xFF6B  => self.ppu.write(addr, val),
+            0xFF4D => {
+                self.speed_switch = val & 1 != 0;
+            },
             0xFF51..=0xFF55 => self.ppu.write(addr, val),
             0xFF0F          => interrupts.write(addr, val),
             0xFFFF           => interrupts.write(addr, val),
