@@ -1,7 +1,7 @@
 use std::cmp::{
     min, max,
 };
-use crate::{audio, gameboy};
+use crate::{audio::AudioSink, gameboy};
 pub const SAMPLES: usize = 512;
 pub const SAMPLE_RATE: u128 = 48000;
 
@@ -24,11 +24,11 @@ pub struct Apu {
     channel4: Channel4,
     samples: Box<[f32; SAMPLES * 2]>,
     sample_idx : usize,
-    audio: audio::Audio,
+    audio: Box<dyn AudioSink>,
 }
 
 impl Apu {
-    pub fn new(audio: audio::Audio) -> Self {
+    pub fn new(audio: Box<dyn AudioSink>) -> Self {
         Self {
             enabled: false,
             nr50: 0,

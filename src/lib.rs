@@ -5,7 +5,10 @@ pub mod bootrom;
 pub mod cpu;
 pub mod ppu;
 pub mod gameboy;
+#[cfg(feature = "desktop")]
 pub mod lcd;
+#[cfg(feature = "desktop")]
+pub mod desktop;
 pub mod cartridge;
 pub mod timer;
 pub mod joypad;

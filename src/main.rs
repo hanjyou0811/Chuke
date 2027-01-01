@@ -1,5 +1,5 @@
 use Chuke::{
-    bootrom::Bootrom, cartridge::Cartridge, gameboy::GameBoy,
+    bootrom::Bootrom, cartridge::Cartridge, desktop::Desktop,
 };
 
 use std::{
@@ -27,8 +27,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let save_path = path.with_extension("sav");
     let cartridge = Cartridge::new(cartridge_data, save_path);
     let bootrom = Bootrom::new();
-    let mut gameboy = GameBoy::new(bootrom, cartridge);
-    gameboy.run()?;
+    let mut desktop = Desktop::new(bootrom, cartridge);
+    desktop.run()?;
 
     Ok(())
 }

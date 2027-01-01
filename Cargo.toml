@@ -3,5 +3,14 @@ name = "Chuke"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["desktop"]
+desktop = ["dep:sdl2"]
+
+[[bin]]
+name = "Chuke"
+path = "src/main.rs"
+required-features = ["desktop"]
+
 [dependencies]
-sdl2 = "0.35.2"
+sdl2 = { version = "0.35.2", optional = true }

@@ -9,7 +9,7 @@ use crate::cpu::{
 use crate::timer::Timer;
 use crate::joypad::{Joypad};
 use crate::apu::Apu;
-use crate::audio::Audio;
+use crate::audio::AudioSink;
 use crate::serial::Serial;
 use std::io;
 
@@ -17,7 +17,7 @@ pub struct Bus {
     bootrom: Bootrom,
     wram: WRam,
     hram: HRam,
-    cartridge: Cartridge,
+    pub cartridge: Cartridge,
     pub apu: Apu,
     pub timer: Timer,
     pub joypad: Joypad,
@@ -28,7 +28,7 @@ pub struct Bus {
     pub dma_stall: u16,
 }
 impl Bus {
-    pub fn new(bootrom: Bootrom, cartridge: Cartridge, audio: Audio) -> Self {
+    pub fn new(bootrom: Bootrom, cartridge: Cartridge, audio: Box<dyn AudioSink>) -> Self {
         Self {
             bootrom,
             wram: WRam::new(),
