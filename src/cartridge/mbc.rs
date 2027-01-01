@@ -105,27 +105,24 @@ impl Mbc {
             Self::Mbc3 {
                 ref mut sram_enable,
                 ref mut rom_bank,
+                ref rom_banks,
                 ref mut ram_bank,
                 ref mut rtc_mode,
                 ..
             } => match addr {
                 0x0000..=0x1FFF => *sram_enable = val & 0xF == 0xA,
-                0x2000..=0x3FFF => *rom_bank = if val & 0x7f == 0 {
-                    0b00001
-                } else {
-                    (val & 0x7f) as usize
-                },
+                0x2000..=0x3FFF => {
+                    let mask = if *rom_banks > 128 { 0xFF } else { 0x7F };
+                    *rom_bank = ((val & mask) as usize).max(1);
+                }
                 0x4000..=0x5FFF => {
                     match val {
                         0x00..=0x07 => {
-                            *ram_bank = (val & 0b11) as usize;
+                            *ram_bank = ( val & 0b111 ) as usize;
                             *rtc_mode = false;
-                        },0x08..=0x0C => {
-                            *rtc_mode = true;
                         },
-                        _ => {
-                            unreachable!("{:x}", val);
-                        }
+                        0x08..=0x0C => *rtc_mode = true,
+                        _ => {},
                     }
                 },
                 0x6000..=0x7FFF => {},
@@ -213,7 +210,7 @@ impl Mbc {
                         (addr & 0x3FFF) as usize
                     },
                     0x4000..=0x7FFF => {
-                        ((*rom_bank & (*rom_banks - 1) )<< 14) | (addr & 0x3FFF) as usize
+                        ((*rom_bank & (*rom_banks - 1) ) << 14) | (addr & 0x3FFF) as usize
                     },
                     0xA000..=0xBFFF => {
                         (*ram_bank << 13) | (addr & 0x1FFF) as usize
