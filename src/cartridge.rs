@@ -1,6 +1,7 @@
 mod mbc;
+mod rtc;
 use mbc::Mbc;
-use crate::save::SaveManager;
+use crate::{cartridge::rtc::Rtc, save::SaveManager};
 use std::{io, path::PathBuf};
 
 #[repr(C)]
@@ -124,15 +125,26 @@ impl Cartridge {
                 } else {
                     0xFF
                 },
+                Mbc::Mbc3 {
+                    sram_enable: false,
+                    ..
+                } => {
+                    0xFF
+                },
+                Mbc::Mbc3 {
+                    rtc_reg: Some(reg),
+                    ref rtc,
+                    ..
+                } => {
+                    rtc.read(reg)
+                },
                 Mbc::Mbc3  {
-                    ref sram_enable, 
-                    ref rtc_mode,    
                     .. 
-                } => if *sram_enable && !*rtc_mode && !self.sram.is_empty() {
+                } => if !self.sram.is_empty() {
                     self.sram[self.mbc.get_addr(addr) & (self.sram.len() - 1)]
                 } else {
                     0xFF
-                },
+                }
                 Mbc::Mbc5 {
                     ref sram_enable,
                     ..
@@ -159,9 +171,18 @@ impl Cartridge {
                 Mbc::Mbc2  { ref sram_enable, .. } => if *sram_enable {
                     Some(self.mbc.get_addr(addr) & (self.sram.len() - 1))
                 } else { None },
-                Mbc::Mbc3  { ref sram_enable, ref rtc_mode, .. } => if *sram_enable && !*rtc_mode && !self.sram.is_empty() {
+                Mbc::Mbc3 { sram_enable: false, ..} => {
+                    None
+                },
+                Mbc::Mbc3 { rtc_reg: Some(reg), ref mut rtc, ..} => {
+                    rtc.write(reg, val, Rtc::now());
+                    None
+                },
+                Mbc::Mbc3 { .. } => if !self.sram.is_empty() {
                     Some(self.mbc.get_addr(addr) & (self.sram.len() - 1))
-                } else { None },
+                } else {
+                    None
+                },
                 Mbc::Mbc5 { ref sram_enable , .. } => if *sram_enable && !self.sram.is_empty() {
                     Some(self.mbc.get_addr(addr) & (self.sram.len() - 1))
                 } else { None },

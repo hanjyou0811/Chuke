@@ -1,3 +1,5 @@
+use crate::cartridge::rtc::Rtc;
+
 pub enum Mbc {
     NoMbc,
     Mbc1 {
@@ -20,7 +22,8 @@ pub enum Mbc {
         ram_bank: usize,
         rom_banks: usize,
         // for rtc
-        rtc_mode: bool,
+        rtc_reg: Option<u8>,
+        rtc: Rtc,
     },
     Mbc5 {
         sram_enable: bool,
@@ -53,7 +56,8 @@ impl Mbc {
                 rom_bank: 0b0001,
                 ram_bank: 0b00,
                 rom_banks,
-                rtc_mode: false,
+                rtc_reg: None,
+                rtc: Rtc::new(Rtc::now()),
             },
             0x19..=0x1E => Self::Mbc5 {
                 sram_enable: false,
@@ -107,7 +111,8 @@ impl Mbc {
                 ref mut rom_bank,
                 ref rom_banks,
                 ref mut ram_bank,
-                ref mut rtc_mode,
+                ref mut rtc_reg,
+                ref mut rtc,
                 ..
             } => match addr {
                 0x0000..=0x1FFF => *sram_enable = val & 0xF == 0xA,
@@ -119,13 +124,17 @@ impl Mbc {
                     match val {
                         0x00..=0x07 => {
                             *ram_bank = ( val & 0b111 ) as usize;
-                            *rtc_mode = false;
+                            *rtc_reg = None;
                         },
-                        0x08..=0x0C => *rtc_mode = true,
+                        0x08..=0x0C => {
+                            *rtc_reg = Some(val);
+                        }
                         _ => {},
                     }
                 },
-                0x6000..=0x7FFF => {},
+                0x6000..=0x7FFF => {
+                    rtc.latch(val, Rtc::now());
+                },
                 _ => unreachable!()
             },
             Self::Mbc5 {
